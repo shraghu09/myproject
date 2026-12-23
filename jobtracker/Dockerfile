@@ -1,5 +1,5 @@
 
-# Stage 1: Build application
+# Stage 1: Build the application
 FROM maven:3.9.11-eclipse-temurin-21 AS build
 
 WORKDIR /app
@@ -9,13 +9,13 @@ COPY src ./src
 
 RUN mvn clean package -DskipTests
 
-# Stage 2: Run application
+# Stage 2: Create the runtime image
 FROM eclipse-temurin:21-jre
 
 WORKDIR /app
 
-COPY --from=build /app/target/jobtracker-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=build /app/target/*.jar app.jar
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-jar", "app.jar"]
