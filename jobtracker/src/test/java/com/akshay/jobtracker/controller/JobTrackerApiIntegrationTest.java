@@ -1,3 +1,4 @@
+
 package com.akshay.jobtracker.controller;
 
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.UUID;
+import java.time.LocalDate;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -33,7 +35,8 @@ class JobTrackerApiIntegrationTest {
                 .andExpect(jsonPath("$.status").value("APPLIED"))
                 .andReturn();
 
-        String id = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.id").toString();
+        String id = com.jayway.jsonpath.JsonPath.read(
+                created.getResponse().getContentAsString(), "$.id").toString();
 
         mockMvc.perform(get("/api/v1/applications/" + id)
                         .header("Authorization", "Bearer " + ownerToken))
@@ -72,15 +75,19 @@ class JobTrackerApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.interviewRound").value(1));
 
+        // Always use a future date so the upcoming follow-ups endpoint includes it.
+        String futureDate = LocalDate.now().plusDays(2).toString();
+
         MvcResult followUp = mockMvc.perform(post("/api/v1/applications/" + id + "/follow-ups")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"followUpDate":"2026-12-20","description":"Ask about next steps"}
-                                """))
+                                {"followUpDate":"%s","description":"Ask about next steps"}
+                                """.formatted(futureDate)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andReturn();
+
         String followUpId = com.jayway.jsonpath.JsonPath.read(
                 followUp.getResponse().getContentAsString(), "$.id").toString();
 
@@ -147,8 +154,10 @@ class JobTrackerApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.refreshToken").isNotEmpty())
-                .andExpect(jsonPath("$.refreshToken").value(org.hamcrest.Matchers.not(refreshToken)))
+                .andExpect(jsonPath("$.refreshToken").value(
+                        org.hamcrest.Matchers.not(refreshToken)))
                 .andReturn();
+
         String rotatedToken = com.jayway.jsonpath.JsonPath.read(
                 refreshed.getResponse().getContentAsString(), "$.refreshToken");
 
@@ -184,7 +193,9 @@ class JobTrackerApiIntegrationTest {
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.password").doesNotExist())
                 .andReturn();
-        return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.accessToken");
+
+        return com.jayway.jsonpath.JsonPath.read(
+                result.getResponse().getContentAsString(), "$.accessToken");
     }
 
     private String registerAndGetRefreshToken(String email) throws Exception {
@@ -196,7 +207,9 @@ class JobTrackerApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.refreshToken").isNotEmpty())
                 .andReturn();
-        return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), "$.refreshToken");
+
+        return com.jayway.jsonpath.JsonPath.read(
+                result.getResponse().getContentAsString(), "$.refreshToken");
     }
 
     private String applicationJson(String company) {
