@@ -58,6 +58,35 @@ jobs:
         working-directory: jobtrackerui
         run: npm run build
 
+      # Temporary OIDC diagnostic
+      - name: Debug GitHub OIDC claims
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, base64
+
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+          request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+
+          separator = "&" if "?" in url else "?"
+          req = urllib.request.Request(
+              url + separator + "audience=sts.amazonaws.com",
+              headers={"Authorization": "Bearer " + request_token}
+          )
+
+          with urllib.request.urlopen(req) as response:
+              token = json.loads(response.read())["value"]
+
+          payload = token.split(".")[1]
+          payload += "=" * (-len(payload) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+
+          for key in ["iss", "aud", "sub", "repository", "ref"]:
+              print(f"{key}: {claims.get(key)}")
+          PY
+
       # AWS authentication
       - name: Configure AWS credentials using OIDC
         uses: aws-actions/configure-aws-credentials@v4
