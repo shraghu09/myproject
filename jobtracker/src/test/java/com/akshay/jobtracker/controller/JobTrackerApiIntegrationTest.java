@@ -18,7 +18,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 class JobTrackerApiIntegrationTest {
-    @Autowired private MockMvc mockMvc;
+
+    @Autowired
+    private MockMvc mockMvc;
 
     @Test
     void registrationAuthenticationAndApplicationOwnershipWorkEndToEnd() throws Exception {
@@ -61,6 +63,9 @@ class JobTrackerApiIntegrationTest {
                 .andExpect(jsonPath("$[0].previousStatus").value("APPLIED"))
                 .andExpect(jsonPath("$[0].newStatus").value("INTERVIEW"));
 
+        // Use a future interview date so the dashboard counts it as upcoming.
+        String futureInterviewDateTime = LocalDate.now().plusDays(2) + "T10:00:00";
+
         mockMvc.perform(post("/api/v1/applications/" + id + "/interviews")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -68,14 +73,14 @@ class JobTrackerApiIntegrationTest {
                                 {
                                   "interviewRound": 1,
                                   "interviewType": "TECHNICAL",
-                                  "interviewDateTime": "2026-12-11T10:00:00",
+                                  "interviewDateTime": "%s",
                                   "interviewerName": "Hiring Manager"
                                 }
-                                """))
+                                """.formatted(futureInterviewDateTime)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.interviewRound").value(1));
 
-        // Always use a future date so the upcoming follow-ups endpoint includes it.
+        // Use a future follow-up date so the upcoming endpoint includes it.
         String futureDate = LocalDate.now().plusDays(2).toString();
 
         MvcResult followUp = mockMvc.perform(post("/api/v1/applications/" + id + "/follow-ups")
