@@ -102,12 +102,13 @@ jobs:
       - name: Trivy Frontend Security Scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
+          scan-type: image
           image-ref: jobtracker-frontend:${{ github.sha }}
           format: table
-          exit-code: '1'
-          ignore-unfixed: true
-          vuln-type: os,library
+          output: trivy-frontend-report.txt
           severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
 
       # 11. Configure AWS credentials
       - name: Configure AWS credentials
