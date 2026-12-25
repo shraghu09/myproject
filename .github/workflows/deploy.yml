@@ -89,7 +89,7 @@ jobs:
 
       # 9. Trivy backend image scan
       - name: Trivy Backend Security Scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: jobtracker-backend:${{ github.sha }}
           format: table
@@ -100,7 +100,7 @@ jobs:
 
       # 10. Trivy frontend image scan
       - name: Trivy Frontend Security Scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: jobtracker-frontend:${{ github.sha }}
           format: table
