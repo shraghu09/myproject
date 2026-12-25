@@ -9,10 +9,15 @@ COPY src ./src
 
 RUN mvn clean package -DskipTests
 
-# Stage 2: Create the runtime image
-FROM eclipse-temurin:21-jre
+# Stage 2: Runtime image
+FROM eclipse-temurin:21-jre-noble
 
 WORKDIR /app
+
+# Update Ubuntu packages
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/target/*.jar app.jar
 
