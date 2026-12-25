@@ -28,6 +28,8 @@ jobs:
       # 1. Checkout source code
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # 2. Setup Java
       - name: Setup Java 21
@@ -38,12 +40,25 @@ jobs:
           cache: maven
           cache-dependency-path: jobtracker/pom.xml
 
-      # 3. Test backend
+      # 3. Backend tests
       - name: Backend Maven Tests
         working-directory: jobtracker
-        run: mvn -B clean test
+        run: mvn -B clean verify
 
-      # 4. Setup Node
+      # 4. SonarQube analysis
+      - name: SonarQube Analysis
+        working-directory: jobtracker
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+            -Dsonar.projectKey=jobtracker \
+            -Dsonar.host.url="$SONAR_HOST_URL" \
+            -Dsonar.token="$SONAR_TOKEN" \
+            -Dsonar.qualitygate.wait=true
+
+      # 5. Setup Node
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -51,14 +66,50 @@ jobs:
           cache: npm
           cache-dependency-path: jobtrackerui/package-lock.json
 
-      # 5. Build frontend
+      # 6. Build frontend
       - name: Frontend Build
         working-directory: jobtrackerui
         run: |
           npm ci
           npm run build
 
-      # 6. Configure AWS using Access Key
+      # 7. Build backend Docker image
+      - name: Build Backend Image
+        run: |
+          docker build \
+            -t jobtracker-backend:${GITHUB_SHA} \
+            ./jobtracker
+
+      # 8. Build frontend Docker image
+      - name: Build Frontend Image
+        run: |
+          docker build \
+            -t jobtracker-frontend:${GITHUB_SHA} \
+            ./jobtrackerui
+
+      # 9. Trivy backend image scan
+      - name: Trivy Backend Security Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: jobtracker-backend:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      # 10. Trivy frontend image scan
+      - name: Trivy Frontend Security Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: jobtracker-frontend:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      # 11. Configure AWS credentials
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -66,11 +117,11 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # 7. Verify AWS identity
+      # 12. Verify AWS identity
       - name: Verify AWS identity
         run: aws sts get-caller-identity
 
-      # 8. Login to Amazon ECR
+      # 13. Login to Amazon ECR
       - name: Login to Amazon ECR
         run: |
           aws ecr get-login-password --region "$AWS_REGION" |
@@ -79,33 +130,25 @@ jobs:
             --password-stdin \
             "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 
-      # 9. Build backend Docker image
-      - name: Build Backend Image
-        run: |
-          docker build \
-            -t "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/${{ vars.ECR_BACKEND_REPOSITORY }}:${GITHUB_SHA}" \
-            ./jobtracker
-
-      # 10. Build frontend Docker image
-      - name: Build Frontend Image
-        run: |
-          docker build \
-            -t "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/${{ vars.ECR_FRONTEND_REPOSITORY }}:${GITHUB_SHA}" \
-            ./jobtrackerui
-
-      # 11. Push backend image
+      # 14. Tag and push backend image
       - name: Push Backend Image
         run: |
-          docker push \
-            "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/${{ vars.ECR_BACKEND_REPOSITORY }}:${GITHUB_SHA}"
+          IMAGE="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/${{ vars.ECR_BACKEND_REPOSITORY }}"
+          docker tag jobtracker-backend:${GITHUB_SHA} "$IMAGE:${GITHUB_SHA}"
+          docker tag jobtracker-backend:${GITHUB_SHA} "$IMAGE:v1.0.0"
+          docker push "$IMAGE:${GITHUB_SHA}"
+          docker push "$IMAGE:v1.0.0"
 
-      # 12. Push frontend image
+      # 15. Tag and push frontend image
       - name: Push Frontend Image
         run: |
-          docker push \
-            "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/${{ vars.ECR_FRONTEND_REPOSITORY }}:${GITHUB_SHA}"
+          IMAGE="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/${{ vars.ECR_FRONTEND_REPOSITORY }}"
+          docker tag jobtracker-frontend:${GITHUB_SHA} "$IMAGE:${GITHUB_SHA}"
+          docker tag jobtracker-frontend:${GITHUB_SHA} "$IMAGE:v1.0.0"
+          docker push "$IMAGE:${GITHUB_SHA}"
+          docker push "$IMAGE:v1.0.0"
 
-      # 13. Prepare backend ECS task definition
+      # 16. Prepare backend ECS task definition
       - name: Prepare Backend Task Definition
         run: |
           aws ecs describe-task-definition \
@@ -135,7 +178,7 @@ jobs:
             /tmp/backend-task.json \
             > /tmp/backend-task-new.json
 
-      # 14. Register backend task definition
+      # 17. Register backend task definition
       - name: Register Backend Task Definition
         run: |
           BACKEND_TASK_ARN=$(aws ecs register-task-definition \
@@ -145,7 +188,7 @@ jobs:
 
           echo "BACKEND_TASK_ARN=$BACKEND_TASK_ARN" >> "$GITHUB_ENV"
 
-      # 15. Deploy backend
+      # 18. Deploy backend
       - name: Deploy Backend to ECS
         run: |
           aws ecs update-service \
@@ -153,7 +196,7 @@ jobs:
             --service "${{ vars.ECS_BACKEND_SERVICE }}" \
             --task-definition "$BACKEND_TASK_ARN"
 
-      # 16. Prepare frontend ECS task definition
+      # 19. Prepare frontend ECS task definition
       - name: Prepare Frontend Task Definition
         run: |
           aws ecs describe-task-definition \
@@ -183,7 +226,7 @@ jobs:
             /tmp/frontend-task.json \
             > /tmp/frontend-task-new.json
 
-      # 17. Register frontend task definition
+      # 20. Register frontend task definition
       - name: Register Frontend Task Definition
         run: |
           FRONTEND_TASK_ARN=$(aws ecs register-task-definition \
@@ -193,7 +236,7 @@ jobs:
 
           echo "FRONTEND_TASK_ARN=$FRONTEND_TASK_ARN" >> "$GITHUB_ENV"
 
-      # 18. Deploy frontend
+      # 21. Deploy frontend
       - name: Deploy Frontend to ECS
         run: |
           aws ecs update-service \
@@ -201,7 +244,7 @@ jobs:
             --service "${{ vars.ECS_FRONTEND_SERVICE }}" \
             --task-definition "$FRONTEND_TASK_ARN"
 
-      # 19. Wait for deployments
+      # 22. Wait for ECS deployments
       - name: Wait for ECS Services
         run: |
           aws ecs wait services-stable \
@@ -210,7 +253,7 @@ jobs:
               "${{ vars.ECS_BACKEND_SERVICE }}" \
               "${{ vars.ECS_FRONTEND_SERVICE }}"
 
-      # 20. Deployment status
+      # 23. Deployment status
       - name: Deployment Complete
         run: |
           echo "JobTracker backend and frontend deployment completed."
